@@ -1,27 +1,33 @@
 # Brasileirao Predictor
 
-Primeiro incremento executavel da futura v1.0: importacao de calendario soccerdata, PostgreSQL, FastAPI, dashboard Next.js e baseline Poisson coletivo experimental. Nao e uma release v1.0 concluida.
+Incremento local da futura v1.0: FastAPI, PostgreSQL, Next.js, coleta automatica de calendarios soccerdata e baseline Poisson coletivo experimental. Nao e uma release final nem um modelo calibrado.
 
-## Executar localmente
+## Iniciar
 Requer Docker com Compose. Na raiz:
 ```bash
 docker compose up --build
 ```
-Abra http://localhost:3000. API e documentacao: http://localhost:8000/docs. Servicos publicados somente em loopback; credencial do banco e exclusiva do ambiente local de desenvolvimento.
+Interface: http://localhost:3000. Documentacao da API: http://localhost:8000/docs. Nao precisa carregar CSV: collector consulta 2026 ao iniciar; busca 2025 se essa temporada estiver ausente no banco. Repete o ciclo a cada seis horas. A API continua independente da coleta. A primeira execucao baixa dependencias e pode levar varios minutos.
 
-Importe no dashboard o schedule.csv ja coletado. Pode importar 2025 e 2026; escolha a temporada para visualizar. Nenhum dado real vem no repositorio. Importacao repetida atualiza o confronto sem duplicar; a chave interna usa temporada, mandante e visitante, independentemente da data e do game_id. Esse criterio e exclusivo deste MVP de liga.
+## Operacao
+O dashboard mostra ciclo em andamento, erro e ultimo ciclo completo. Consulta o banco e status a cada 30 segundos, sem consultar a fonte nesse intervalo. Falhas preservam importacoes anteriores; cada temporada e importada em transacao propria, nao todo o ciclo. Reiniciar o collector antecipa uma nova tentativa, mas nao repetir em caso de bloqueio.
+```bash
+docker compose logs -f collector
+docker compose restart collector
+```
+O worker usa lock de arquivo compartilhado e timeout de 12 minutos por consulta, encerrando os processos filhos ao finalizar. Nao ha novas tentativas externas imediatas contra a fonte. Chromium e Xvfb estao no container; compatibilidade do navegador com soccerdata no Docker ainda precisa ser testada localmente. Nao contornar CAPTCHA ou bloqueios. Condicoes de uso da fonte continuam aplicaveis.
+
+## Alternativa manual
+CSV e opcional, acessivel em detalhes na interface. Use schedule.csv, nao players_summary.csv. Limite 5 MB; league deve ser BRA-Serie A. Confrontos identificados internamente por temporada e clubes; datas e IDs externos podem mudar sem duplicar o registro. Credencial do banco e exclusiva de desenvolvimento local; servicos expostos apenas em loopback. Nao publicar na internet: interface em modo dev e sem autenticacao.
 
 ## Testes
 ```bash
 docker compose run --rm --no-deps api python -m pytest tests -q
 ```
-Testes incluidos do nucleo probabilistico; execucao Docker e testes de integracao ainda precisam ser realizados. A interface usa servidor de desenvolvimento; nao publicar na internet. Sem autenticacao nesta etapa.
+O novo fluxo automatico ainda nao foi executado nem validado neste ambiente. Nao declarar testes de integracao aprovados.
 
-## Modelo
-Poisson independente com medias e suavizacao fixa de cinco jogos equivalentes; minimo de 20 jogos no historico. Nao calibrado nem avaliado temporalmente ainda. Usa somente resultados de datas anteriores ao menor valor entre hoje UTC e a data do confronto. Nao usa jogos do mesmo dia; nao calcula retroativamente previsoes de jogos encerrados. Probabilidades sao recalculadas na consulta e NAO sao historico persistido. Nao transformar publico, arbitro ou estatisticas da propria partida em features pre-jogo.
-
-## Limites deste incremento
-Dados individuais, treinamento comparativo, backtest, versionamento persistido de previsoes, migrations Alembic, coleta automatizada soccerdata, lockfiles, CI e testes de integracao ainda pendentes. O banco inicia com create_all, nao com migrations. A importacao exige CSV com colunas league, season, date, week, home_team, away_team e score; campos opcionais time e game_id. Limite 5 MB. Ajustes de dados importados sobrescrevem o confronto; resultado preenchido nao e apagado por CSV sem placar. Revisao de permissoes antes de automatizar coleta.
+## Modelo e pendencias
+Poisson independente com suavizacao fixa, minimo de 20 jogos e somente resultados de datas anteriores ao corte conservador UTC. Sem previsoes retroativas de jogos encerrados. Probabilidades recalculadas na consulta, nao persistidas. Estatisticas individuais ainda nao alimentam o modelo. Backtest, calibracao, migrations Alembic, lockfiles, CI e testes de integracao pendentes. Soccerdata fixado em 2026.43.0, versao testada pelo usuario no Windows; isso nao comprova execucao Linux.
 
 ## Documentacao
-AGENTS.md; docs/PROJECT_CONTEXT.md; docs/TASKS.md; docs/DATA_DICTIONARY.md; docs/DATA_AUDIT.md; docs/DECISIONS.md.
+AGENTS.md e docs/: contexto, tasks, decisoes, contrato proposto e auditoria de fontes.

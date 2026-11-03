@@ -1,20 +1,27 @@
 # Tasks — v1 em desenvolvimento
 
-- [x] Limpar scripts e roteiros experimentais da feature/v1.0.
-- [x] Escrever primeiro incremento: API, banco, UI, importacao e baseline coletivo.
-- [ ] Executar Compose e testes do nucleo; registrar evidencia.
-- [ ] Testar importacao, reimportacao, arquivos invalidos e consulta ponta a ponta.
-- [ ] Adicionar testes de integracao e CI.
-- [ ] Substituir create_all por migrations Alembic.
-- [ ] Travar dependencias apos primeira execucao confirmada.
-- [ ] Revisar e implementar importacao individual opcional; PKwon/PKcon ausentes nao viram zero.
-- [ ] Construir features individuais somente com historico anterior e identidade conservadora.
-- [ ] Comparar baseline e modelo com jogadores em avaliacao temporal.
-- [ ] Avaliar log loss, Brier e calibracao em periodo separado.
-- [ ] Persistir previsoes, corte, fonte e versoes sem sobrescrever o historico.
-- [ ] Integrar coleta soccerdata apos revisar condicoes de uso; preservar CSV como entrada alternativa.
-- [ ] Validar atualizacao corrente e adiamentos.
-- [ ] Testar acessibilidade, falhas e estados vazios da UI.
-- [ ] Concluir aceite v1.0 e atualizar README com evidencias reais.
+## Codigo escrito; execucao nao comprovada
+- [x] Remover scripts e roteiros experimentais da branch v1.
+- [x] Escrever API, persistencia, UI, importacao e baseline coletivo.
+- [x] Escrever collector automatico isolado com timeout, lock e status.
+- [x] Exibir nomes dos clubes e formatacao pt-BR nas probabilidades.
 
-Definition of Done: aceite atendido, testes executados, documentacao atualizada e limitacoes declaradas. Tasks antigas foram reorganizadas; nao interpretar codigo escrito como funcionalidade validada.
+## Validacao local
+- [ ] Executar build e Compose; verificar Chromium/Xvfb e driver.
+- [ ] Validar banco vazio e carga automatica 2026/2025 sem upload.
+- [ ] Validar atualizacao sem duplicar e preservacao dos dados em falha.
+- [ ] Testar indisponibilidade da fonte e status do collector.
+- [ ] Executar testes do modelo e adicionar integracao/importacao.
+- [ ] Validar UI, estados vazios e leitura dos percentuais.
+
+## Restante da v1
+- [ ] Adicionar migrations Alembic, lockfiles e CI.
+- [ ] Revisar condicoes de uso antes de operacao recorrente.
+- [ ] Importar estatisticas individuais opcionais com identidade conservadora.
+- [ ] Comparar features coletivas/individuais em avaliacao temporal.
+- [ ] Medir log loss, Brier e calibracao em periodo separado.
+- [ ] Persistir previsoes, fontes, corte e versoes sem sobrescrever historico.
+- [ ] Validar cobertura atual, adiamentos e horarios.
+- [ ] Concluir aceite da v1.0 com evidencias reais.
+
+Definition of Done: requisitos atendidos, testes executados e registrados e documentacao atualizada. Codigo escrito nao equivale a funcionalidade validada.

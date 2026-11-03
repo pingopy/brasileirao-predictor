@@ -21,13 +21,27 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+  collector:
+    build: ./collector
+    init: true
+    shm_size: 1gb
+    environment:
+      API_URL: http://api:8000
+      SYNC_INTERVAL_SECONDS: 21600
+    volumes:
+      - collector_data:/collector
+    depends_on:
+      - api
   web:
     build: ./frontend
     environment:
       API_INTERNAL_URL: http://api:8000
+      COLLECTOR_INTERNAL_URL: http://collector:8001
     depends_on:
       - api
+      - collector
     ports:
       - "127.0.0.1:3000:3000"
 volumes:
   postgres_data:
+  collector_data:
