@@ -1,4 +1,5 @@
 .venv/
+.venv-*/
 __pycache__/
 *.py[cod]
 .env
@@ -9,3 +10,7 @@ data/
 .pytest_cache/
 node_modules/
 .next/
+/downloaded_files/
+/reports/
+/backtest-2026.json
+/validation-2026.json
