@@ -11,6 +11,8 @@ from sqlalchemy import JSON, Column, String, create_engine, select, text
 from sqlalchemy.orm import Session, declarative_base
 
 from .model import MODEL_VERSION, predict
+from .read_service import read_matches
+from .scope import validate_season
 
 engine = create_engine(os.environ['DATABASE_URL'], pool_pre_ping=True)
 Base = declarative_base()
@@ -42,7 +44,7 @@ def team(value):
 def normalize(row):
     if row['league'] != 'BRA-Serie A':
         raise ValueError('Competicao diferente de BRA-Serie A')
-    season = int(row['season'])
+    season = validate_season(int(row['season']))
     day = date.fromisoformat(row['date'])
     if day.year != season:
         raise ValueError('Data fora da temporada')
@@ -97,17 +99,9 @@ async def import_schedule(file: UploadFile = File(...)):
 
 
 @app.get('/matches')
-def matches(season: int = Query(2026, ge=2000, le=2100)):
-    with Session(engine) as session:
-        records = [dict(m.payload, id=m.id) for m in session.scalars(select(Match))]
+def matches(season: int = Query(2026, ge=2022, le=2026),
+            limit: int = Query(500, ge=1, le=500),
+            offset: int = Query(0, ge=0),
+            include_predictions: bool = Query(True)):
     today = datetime.now(timezone.utc).date().isoformat()
-    selected = sorted((m for m in records if m['season'] == season), key=lambda m: (m['date'], m['home']))
-    for match in selected:
-        match['probabilities'] = None
-        if match['hg'] is None and match['date'] >= today:
-            cutoff = min(today, match['date'])
-            history = [m for m in records if m['hg'] is not None and m['date'] < cutoff and m['season'] <= season]
-            match['probabilities'] = predict(history, match['home'], match['away'])
-            match['history_rows'] = len(history)
-            match['cutoff_date_exclusive_utc'] = cutoff
-    return {'matches': selected, 'model_version': MODEL_VERSION, 'experimental': True}
+    return read_matches(engine, Match, season, today, limit, offset, include_predictions)
