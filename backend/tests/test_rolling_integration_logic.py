@@ -29,6 +29,7 @@ def test_matches_default_is_current_year(year):
     ns = {'get_seasons': lambda: tuple(range(year - 4, year + 1)),
           'Query': lambda value, **kwargs: value, 'validate_season': Mock(),
           'read_matches': Mock(return_value={'matches': []}), 'engine': object(),
+          'v12': Mock(enabled=Mock(return_value=False)),
           'Match': object(), 'datetime': datetime, 'timezone': timezone}
     matches = load_function(ROOT / 'backend/app/main.py', 'matches', ns)
     assert matches() == {'matches': []}
