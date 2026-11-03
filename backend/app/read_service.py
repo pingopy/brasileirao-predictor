@@ -1,11 +1,12 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .model import MODEL_VERSION, PreparedPredictor
-from .scope import SEASONS, validate_season
+from .scope import get_seasons, validate_season
 
 
 def read_matches(engine, match, season, today, limit=500, offset=0, include_predictions=True):
-    validate_season(season)
+    seasons = get_seasons()
+    validate_season(season, seasons[-1])
     if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or offset < 0:
         raise ValueError('Paginacao invalida')
     payload = match.payload
@@ -22,7 +23,7 @@ def read_matches(engine, match, season, today, limit=500, offset=0, include_pred
         needs_history = include_predictions and any(m['hg'] is None and m['date'] >= today for m in selected)
         if needs_history:
             history_statement = (select(payload).where(
-                season_column.between(SEASONS[0], season), date_column < today,
+                season_column.between(seasons[0], season), date_column < today,
                 payload['hg'].as_integer().is_not(None), payload['ag'].as_integer().is_not(None)))
             history = list(session.scalars(history_statement))
     predictor = PreparedPredictor(history) if needs_history else None

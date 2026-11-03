@@ -1,18 +1,17 @@
 # Janela movel de temporadas
 
-## Regra aprovada
-Quatro temporadas anteriores mais a atual. Esta regra substitui o intervalo fixo 2022-2026 descrito na fundacao em PROJECT_CONTEXT.md, para o novo fluxo. Em 2026: 2022-2026. Em 2027: 2023-2027. O ano e calculado em America/Sao_Paulo em cada chamada a get_seasons(); SEASONS e somente um snapshot de compatibilidade, nao deve ser usado por novos ciclos.
+## Regra
+Quatro temporadas anteriores mais a atual, calculadas em America/Sao_Paulo. Substitui o escopo fixo da fundacao descrito em PROJECT_CONTEXT.md. Usar get_seasons() por operacao; SEASONS continua apenas como snapshot de compatibilidade.
 
-## Implementado nesta etapa
-- Escopo dinamico, validacao e caminhos com ano de referencia injetavel para testes.
-- Inicializador calcula a janela por execucao, preserva pastas antigas e aceita avancar manifestos validos do mesmo formato e competicao. Recusa retrocesso e configuracoes conflitantes.
-- Simulacao nao altera manifesto nem cria pastas. --apply cria pastas e substitui o manifesto; executar sem concorrencia.
-- Nenhum dado e apagado, baixado ou importado por este inicializador.
+## Implementado
+Escopo, validacao, caminhos e avanço seguro do workspace sem apagar arquivos antigos. GET /scope informa a janela. GET /matches adota o ano atual quando season e omitido e rejeita temporadas fora da janela com 422. O historico das previsoes usa o limite dinamico, mantendo o corte temporal UTC.
 
-## Verificacao
-21 testes de escopo e workspace passaram em ambiente Python temporario com os arquivos desta alteracao. Nao foi executada a suite completa do checkout, Docker, consultas externas ou PostgreSQL. A disponibilidade de tzdata deve ser verificada no ambiente de implantacao.
+O worker consulta /scope em cada ciclo e coleta da temporada atual para a mais antiga. Todas as cinco temporadas sao atualizadas sem cache: presenca de registros nao comprova fechamento nem validacao. Isso aumenta as consultas; a otimizacao por lote historico validado permanece pendente. O intervalo e os limites de tentativas existentes foram mantidos. Nao repetir consultas em caso de bloqueio nem contornar controles da fonte.
 
-## Pendente na mesma feature
-Integrar a janela ao coletor, importador unificado, API, consultas e treinamento. O coletor legado continua com seus anos fixos e o downloader local ainda nao implementa a politica abaixo. A migracao SQL isolada tambem precisa ser revisada e validada; este commit nao aplica nem modifica schema.
+O CSV anterior do worker e preservado se a coleta ou importacao falhar. Em sucesso, o novo arquivo substitui o anterior: nao e um arquivo de versoes brutas. A importacao continua no endpoint legado e nas tabelas legadas; nao migra para predictor_v12. API e collector devem ser atualizados juntos.
 
-A temporada atual deve consultar a fonte em cada ciclo de carga, sem reaproveitar cache obsoleto. O historico validado deve ser reutilizado e permitir correcao explicita. Virada de ano nao comprova encerramento: temporada anterior com pendencias continua recebendo atualizacoes. Dados individuais exigem identidade verificavel. Importacao deve inserir e atualizar sem duplicatas, com proveniencia e resumo. Temporadas fora da janela devem ficar fora das consultas e treinamento padrao sem exclusao automatica. Nenhum desses comportamentos de integracao e declarado concluido nesta etapa.
+## Testes
+Etapa anterior: 21 testes de escopo/workspace em ambiente temporario. Esta etapa: 8 testes unitarios de logica isolada passaram em ambiente temporario, extraindo funcoes reais via AST com dependencias simuladas. Sintaxe Python dos quatro arquivos verificada. Nao houve teste HTTP real, SQLAlchemy, PostgreSQL, navegador, Docker ou suite completa. Testes do collector exigem checkout, nao apenas imagem backend. Verificar tzdata no ambiente de execucao.
+
+## Ainda pendente
+Importador unificado no schema novo, validacao da migracao em PostgreSQL descartavel, identidade verificavel de jogadores, lotes e proveniencia, reaproveitamento de historico comprovadamente validado, interface e ferramentas de backtest/auditoria alinhadas a janela. Downloader manual continua separado. Validar atualizacao de placares e ausencia de duplicatas no banco real antes de declarar a feature pronta. Nenhum banco foi alterado ou coletor executado por esta entrega.

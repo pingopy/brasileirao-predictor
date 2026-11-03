@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, declarative_base
 
 from .model import MODEL_VERSION, predict
 from .read_service import read_matches
-from .scope import validate_season
+from .scope import get_seasons, validate_season
 
 engine = create_engine(os.environ['DATABASE_URL'], pool_pre_ping=True)
 Base = declarative_base()
@@ -69,6 +69,13 @@ def health():
     return {'status': 'ok'}
 
 
+@app.get('/scope')
+def scope():
+    seasons = get_seasons()
+    return {'seasons': list(seasons), 'current_season': seasons[-1],
+            'history_seasons': list(seasons[:-1])}
+
+
 @app.post('/imports/schedule')
 async def import_schedule(file: UploadFile = File(...)):
     raw = await file.read(5_000_001)
@@ -99,9 +106,15 @@ async def import_schedule(file: UploadFile = File(...)):
 
 
 @app.get('/matches')
-def matches(season: int = Query(2026, ge=2022, le=2026),
+def matches(season: int | None = Query(None),
             limit: int = Query(500, ge=1, le=500),
             offset: int = Query(0, ge=0),
             include_predictions: bool = Query(True)):
+    seasons = get_seasons()
+    season = seasons[-1] if season is None else season
+    try:
+        validate_season(season, seasons[-1])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     today = datetime.now(timezone.utc).date().isoformat()
     return read_matches(engine, Match, season, today, limit, offset, include_predictions)
