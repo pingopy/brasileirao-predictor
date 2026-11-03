@@ -6,3 +6,6 @@ __pycache__/
 !.env.example
 data/
 *.log
+.pytest_cache/
+node_modules/
+.next/

@@ -1,21 +1,12 @@
-# Contexto do projeto
+# Contexto — primeiro incremento da v1
 
-Última revisão: 2026-11-03.
+Revisao: 2026-11-03. Branch feature/v1.0. Main e spike/soccerdata preservadas. Scripts e roteiros experimentais removidos desta branch; resultados resumidos permanecem na auditoria.
 
-## Acordado
-Brasileirão Série A, previsão das próximas rodadas, custo adicional zero e execução local. Estatísticas individuais não confiáveis ficam de fora. Sem n8n. Documentação não substitui README.
+## Implementado no commit
+API de importacao CSV e consulta de partidas; PostgreSQL via SQLAlchemy; normalizacao explicita de aliases; dashboard Next.js; Compose local; baseline Poisson coletivo e testes de unidade propostos. Ainda nao executado via Docker. Nao declarar v1.0 finalizada.
 
-## Criado
-Repositório e documentação inicial: README, AGENTS, contexto, tasks, auditoria, dicionário proposto e decisões.
+## Evidencia anterior
+Calendarios de 2025 e 2026 coletados pelo usuario. Em 2026, arquivo com 380 confrontos, 330 placares e 50 pendentes; individual recente de 02/11/2026 retornou 32 linhas. Isso comprova acesso nas amostras, nao cobertura ou precisao geral. Identificacao historica de jogadores e limitacao aceita; nao unir nomes entre clubes automaticamente.
 
-## Evidências anteriores
-Uma resposta JSON da CBF enviada pelo usuário foi analisada: 360 partidas, 360 IDs únicos, 20 clubes, rodadas 1 a 36 com dez jogos por rodada. Datas de 28/01/2026 a 25/11/2026; 332 registros com lista de documentos e 28 com documentos nulos. Havia 28 partidas posteriores a 03/11/2026. Nenhuma data inválida no parser usado. Não houve validação cruzada dos placares.
-
-## Prioridade atual
-O usuário escolheu testar soccerdata antes de implementar coleta própria. A biblioteca não foi executada no ambiente local do usuário até o último relato. CBF permanece referência de comparação, não integração implementada.
-
-## Não implementado
-Aplicação, migrations, importador, banco populado, features, modelos, testes, CI, dashboard e jobs. O script mostrado na conversa ainda não faz parte do repositório.
-
-## Próximo passo
-Registrar ambiente e versão do soccerdata; descobrir a liga brasileira; consultar uma temporada e o calendário; auditar os arquivos retornados. Só depois testar estatísticas individuais de uma partida.
+## Proximo marco
+Executar Docker, testes e importacao dos dois calendarios; corrigir problemas reais; adicionar migrations e testes de integracao antes de evoluir o modelo. Dados individuais ainda nao sao importados por esta aplicacao.
