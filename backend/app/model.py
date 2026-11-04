@@ -1,7 +1,8 @@
-"""Baseline Poisson independente; preparo reutilizavel por requisicao."""
+"""Baseline Poisson independente; previsoes experimentais, nao calibradas."""
 from math import exp, factorial
 
 MODEL_VERSION = 'poisson-smoothed-v0.1'
+SCORE_MODEL_VERSION = 'poisson-scorelines-v0.1'
 
 
 class PreparedPredictor:
@@ -21,7 +22,7 @@ class PreparedPredictor:
                 away[1] += match['hg']
                 away[2] += 1
 
-    def predict(self, home, away):
+    def expected_goals(self, home, away):
         if self.size < 20:
             return None
         mean = max((self.base_home + self.base_away) / 2, 0.1)
@@ -32,6 +33,13 @@ class PreparedPredictor:
 
         lh = min(5, max(0.1, self.base_home * rate(home, True) * rate(away, False) / mean**2))
         la = min(5, max(0.1, self.base_away * rate(away, True) * rate(home, False) / mean**2))
+        return lh, la
+
+    def predict(self, home, away):
+        rates = self.expected_goals(home, away)
+        if rates is None:
+            return None
+        lh, la = rates
         probabilities = [0.0, 0.0, 0.0]
         away_exp = exp(-la)
         for h in range(21):
@@ -41,6 +49,20 @@ class PreparedPredictor:
                 probabilities[0 if h > a else 1 if h == a else 2] += p
         total = sum(probabilities)
         return dict(zip(('home', 'draw', 'away'), [p / total for p in probabilities]))
+
+    def scorelines(self, home, away):
+        rates = self.expected_goals(home, away)
+        if rates is None:
+            return None
+        lh, la = rates
+        grid = [(h, a, exp(-lh) * lh**h / factorial(h) * exp(-la) * la**a / factorial(a))
+                for h in range(21) for a in range(21)]
+        covered = sum(p for _, _, p in grid)
+        best = sorted(grid, key=lambda row: (-row[2], row[0], row[1]))[:3]
+        return {'expected_goals': {'home': lh, 'away': la},
+                'top_scores': [{'home_goals': h, 'away_goals': a, 'probability': p} for h, a, p in best],
+                'grid_max_goals': 20, 'covered_probability': covered,
+                'tail_probability': max(0.0, 1.0 - covered)}
 
 
 def predict(history, home, away):
