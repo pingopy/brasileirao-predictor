@@ -66,19 +66,39 @@ def upload(path):
 
 def collect(season):
     path = ROOT / f'schedule-{season}.csv'
-    path.unlink(missing_ok=True)
+    temporary = path.with_suffix('.tmp')
+    temporary.unlink(missing_ok=True)
     code = "import soccerdata as sd; from pathlib import Path; s=sd.FBref(leagues='BRA-Serie A',seasons=int(__import__('sys').argv[1]),no_cache=True,data_dir=Path('/collector/cache')); d=s.read_schedule(); assert not d.empty, 'Calendario vazio'; d.to_csv(__import__('sys').argv[2])"
-    process = subprocess.Popen([sys.executable, '-c', code, str(season), str(path)], start_new_session=True)
+    process = subprocess.Popen([sys.executable, '-c', code, str(season), str(temporary)], start_new_session=True)
     try:
         result = process.wait(timeout=720)
         if result != 0:
             raise RuntimeError('Consulta soccerdata falhou; veja logs locais do collector')
-        return upload(path)['imported']
+        imported = upload(temporary)['imported']
+        temporary.replace(path)
+        return imported
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        temporary.unlink(missing_ok=True)
+
+
+def sync_cycle():
+    scope = get('/scope')
+    seasons = scope['seasons']
+    if (not isinstance(seasons, list) or len(seasons) != 5
+            or any(type(year) is not int for year in seasons)
+            or seasons != list(range(seasons[0], seasons[0] + 5))
+            or seasons[-1] != scope['current_season']):
+        raise ValueError('Escopo da API invalido')
+    counts = {}
+    # Sem comprovacao de fechamento, nao congelar historico por mera presenca no banco.
+    for season in reversed(seasons):
+        update(current_season=season)
+        counts[str(season)] = collect(season)
+    return counts
 
 
 def main():
@@ -104,12 +124,7 @@ def main():
     while True:
         try:
             update(status='running', error=None, started_at=datetime.now(timezone.utc).isoformat())
-            counts = {}
-            for season in (2026, 2025):
-                if season == 2025 and get('/matches?season=2025')['matches']:
-                    continue
-                update(current_season=season)
-                counts[str(season)] = collect(season)
+            counts = sync_cycle()
             update(status='success', current_season=None, imported=counts,
                    last_success=datetime.now(timezone.utc).isoformat())
         except Exception as exc:

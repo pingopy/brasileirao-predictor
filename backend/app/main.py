@@ -9,10 +9,12 @@ from datetime import date, datetime, timezone
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from sqlalchemy import JSON, Column, String, create_engine, select, text
 from sqlalchemy.orm import Session, declarative_base
+from psycopg import Error as DatabaseError, IntegrityError
 
 from .model import MODEL_VERSION, predict
 from .read_service import read_matches
-from .scope import validate_season
+from .scope import get_seasons, validate_season
+from . import v12_service as v12
 
 engine = create_engine(os.environ['DATABASE_URL'], pool_pre_ping=True)
 Base = declarative_base()
@@ -27,7 +29,10 @@ class Match(Base):
 
 @asynccontextmanager
 async def lifespan(app):
-    Base.metadata.create_all(engine)
+    if v12.enabled():
+        v12.check_schema(engine)
+    else:
+        Base.metadata.create_all(engine)
     yield
 
 
@@ -69,8 +74,34 @@ def health():
     return {'status': 'ok'}
 
 
+@app.get('/scope')
+def scope():
+    seasons = get_seasons()
+    return {'seasons': list(seasons), 'current_season': seasons[-1],
+            'history_seasons': list(seasons[:-1])}
+
+
+@app.post('/imports/normalized')
+async def import_normalized(file: UploadFile = File(...)):
+    if not v12.enabled():
+        raise HTTPException(409, 'Importacao normalizada exige DATA_BACKEND=v12 e schema preparado')
+    raw = await file.read(5_000_001)
+    if len(raw) > 5_000_000:
+        raise HTTPException(413, 'JSON limitado a 5 MB')
+    try:
+        return v12.persist(engine, raw)
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError) as exc:
+        raise HTTPException(422, 'Documento normalizado invalido; revise IDs, campos e temporada') from exc
+    except IntegrityError as exc:
+        raise HTTPException(409, 'Conflito de identidade ou restricao; lote revertido') from exc
+    except DatabaseError as exc:
+        raise HTTPException(503, 'Persistencia indisponivel; verifique schema e logs locais') from exc
+
+
 @app.post('/imports/schedule')
 async def import_schedule(file: UploadFile = File(...)):
+    if v12.enabled():
+        raise HTTPException(409, 'CSV legado nao entra no novo schema; use /imports/normalized com IDs verificados')
     raw = await file.read(5_000_001)
     if len(raw) > 5_000_000:
         raise HTTPException(413, 'CSV limitado a 5 MB')
@@ -98,10 +129,29 @@ async def import_schedule(file: UploadFile = File(...)):
     return {'imported': len(records), 'source_hash': digest}
 
 
+@app.get('/players')
+def players(season: int | None = Query(None), limit: int = Query(500, ge=1, le=500),
+            offset: int = Query(0, ge=0)):
+    if not v12.enabled():
+        raise HTTPException(409, 'Cadastro de jogadores exige DATA_BACKEND=v12')
+    try:
+        return v12.players(engine, season, limit, offset)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get('/matches')
-def matches(season: int = Query(2026, ge=2022, le=2026),
+def matches(season: int | None = Query(None),
             limit: int = Query(500, ge=1, le=500),
             offset: int = Query(0, ge=0),
             include_predictions: bool = Query(True)):
+    seasons = get_seasons()
+    season = seasons[-1] if season is None else season
+    try:
+        validate_season(season, seasons[-1])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     today = datetime.now(timezone.utc).date().isoformat()
+    if v12.enabled():
+        return v12.matches(engine, season, today, limit, offset, include_predictions)
     return read_matches(engine, Match, season, today, limit, offset, include_predictions)

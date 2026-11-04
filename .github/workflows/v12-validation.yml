@@ -1,0 +1,50 @@
+name: V12 PostgreSQL and frontend validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/importacao-unificada-2022-2026]
+  pull_request:
+    branches: [homologacao]
+permissions:
+  contents: read
+jobs:
+  postgres-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: predictor
+          POSTGRES_PASSWORD: ephemeral-test-only
+          POSTGRES_DB: predictor_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U predictor -d predictor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PYTHONPATH: backend
+      TEST_DATABASE_URL: postgresql://predictor:ephemeral-test-only@localhost:5432/predictor_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m pytest backend/tests/test_scope.py backend/tests/test_workspace.py backend/tests/test_import_v12.py backend/tests/test_rolling_integration_logic.py backend/tests/test_import_v12_postgres.py -q -rs
+  frontend-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
