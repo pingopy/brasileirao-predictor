@@ -1,85 +1,48 @@
 'use client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import {useEffect,useState} from 'react';
+import {useResource,apiRequest,Notice,Empty,Stat} from './ui';
+import {classifyMatches,day,moment,percent} from '../lib/presentation.mjs';
 
-const percent = value => new Intl.NumberFormat('pt-BR', {style:'percent', maximumFractionDigits:1, minimumFractionDigits:1}).format(value);
-const day = value => value.split('-').reverse().join('/');
-
-export default function Page() {
-  const [season, setSeason] = useState(2026);
-  const [data, setData] = useState(null);
-  const [sync, setSync] = useState(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [file, setFile] = useState(null);
-  const [message, setMessage] = useState('');
-  useEffect(() => {
-    let active = true;
-    async function refresh() {
-      try {
-        const response = await fetch(`/api/matches?season=${season}`, {cache:'no-store'});
-        if (!response.ok) throw new Error(`API indisponivel: ${response.status}`);
-        const result = await response.json();
-        if (active) { setData(result); setError(''); }
-      } catch (e) { if (active) setError(e.message); }
-      try {
-        const response = await fetch('/api/sync', {cache:'no-store'});
-        if (!response.ok) throw new Error('Collector indisponivel');
-        const result = await response.json();
-        if (active) setSync(result);
-      } catch { if (active) setSync({status:'unavailable'}); }
-    }
-    setData(null); refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => { active = false; clearInterval(timer); };
-  }, [season, message]);
-  async function upload(event) {
-    event.preventDefault();
-    if (!file || busy) return;
-    setBusy(true); setError('');
-    try {
-      const body = new FormData(); body.append('file', file);
-      const response = await fetch('/api/imports/schedule', {method:'POST', body});
-      const result = await response.json();
-      if (!response.ok) throw new Error(JSON.stringify(result.detail));
-      setMessage(`${result.imported} registros importados em ${new Date().toLocaleTimeString('pt-BR')}.`);
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+export default function Dashboard(){
+  const options=useResource('/api/predictions/options');
+  const [season,setSeason]=useState(null),[view,setView]=useState('upcoming'),[visible,setVisible]=useState(8);
+  const [file,setFile]=useState(null),[busy,setBusy]=useState(false),[uploadError,setUploadError]=useState(''),[message,setMessage]=useState('');
+  useEffect(()=>{if(options.data&&season===null)setSeason(options.data.default_season);},[options.data,season]);
+  const games=useResource(season===null?null:`/api/matches?season=${season}`,30000);
+  const sync=useResource('/api/sync',30000);
+  useEffect(()=>setVisible(8),[season,view]);
+  const rows=games.data?.matches||[];
+  const groups=classifyMatches(rows,new Date().toISOString().slice(0,10));
+  const labels={upcoming:'Próximos jogos',finished:'Resultados',pending:'Pendências da base'};
+  const syncLabels={waiting:'Aguardando sincronização',running:'Atualizando a base',success:'Último ciclo concluído',failed:'Falha na sincronização',unavailable:'Coletor indisponível'};
+  const syncLabel=sync.loading?'Consultando status':sync.error?'Coletor indisponível':syncLabels[sync.data?.status]||'Status não informado';
+  const selected=groups[view];
+  async function upload(event){
+    event.preventDefault();if(!file||busy)return;
+    if(file.size>5000000){setUploadError('Escolha um calendário CSV de até 5 MB.');return;}
+    const form=event.currentTarget;setBusy(true);setUploadError('');setMessage('');
+    try{const body=new FormData();body.append('file',file);const result=await apiRequest('/api/imports/schedule',{method:'POST',body});setMessage(`Calendário processado: ${result.imported} registros.`);setFile(null);form.reset();games.reload();sync.reload();}
+    catch(error){setUploadError(error.message);}finally{setBusy(false);}
   }
-  const pending = data?.matches.filter(m => m.hg === null) || [];
-  const finished = data?.matches.filter(m => m.hg !== null) || [];
-  const status = {waiting:'Aguardando API', running:'Buscando calendarios', success:'Ultima sincronizacao concluida', failed:'Falha na sincronizacao', unavailable:'Status do coletor indisponivel'};
-  return <main style={{maxWidth:1000,margin:'auto',padding:24}}>
-    <h1>Brasileirao Predictor</h1>
-    <p>Probabilidades experimentais. O modelo ainda nao usa estatisticas individuais.</p>
-    <section aria-live="polite" style={{background:'#1d293b',padding:16,borderRadius:8}}>
-      <p>{sync ? status[sync.status] || sync.status : 'Consultando sincronizacao...'}{sync?.current_season ? ` — ${sync.current_season}` : ''}</p>
-      {sync?.last_success && <p>Ultimo ciclo completo: {new Date(sync.last_success).toLocaleString('pt-BR')}</p>}
-      {sync?.error && <p role="alert">{sync.error}</p>}
-      <small>Coleta ao iniciar e a cada 6 horas. A tela consulta o banco a cada 30 segundos, sem disparar coleta.</small>
+  return <main className="page" id="main-content">
+    <header className="hero"><div><span className="eyebrow">Acompanhamento da temporada</span><h1>Visão geral</h1><p>Jogos, resultados e chances de vitória ou empate.</p></div><div className="hero-actions"><Link className="button" href="/placares">Ver placares previstos →</Link></div></header>
+    <section className="panel status-line" aria-label="Sincronização da base"><div className="status-copy"><span className={`badge ${sync.data?.status==='success'&&!sync.error?'good':'subtle'}`}>{syncLabel}</span><p>{sync.data?.last_success?`Última sincronização concluída: ${moment(sync.data.last_success)}`:'Sem sincronização confirmada.'}</p></div><button type="button" className="button small secondary" onClick={sync.reload}>Consultar status</button></section>
+    {(sync.error||sync.data?.error)&&<Notice kind="info" onRetry={sync.reload}>{sync.error?'Status do coletor indisponível; os jogos cadastrados continuam consultáveis.':sync.data.error}</Notice>}
+    {options.error&&<Notice onRetry={options.reload}>{options.error}</Notice>}
+    <div className="stats-grid"><Stat label="Jogos carregados" value={games.data?rows.length:'—'} detail="Nesta consulta"/><Stat label="Com resultado" value={games.data?groups.finished.length:'—'} detail="Registrado na base"/><Stat label="Sem resultado" value={games.data?groups.upcoming.length+groups.pending.length:'—'} detail="Futuros e pendências"/></div>
+    <section className="section"><div className="section-head"><div><h2>Jogos da temporada</h2><p>Resultados cadastrados e confrontos que ainda não têm placar.</p></div><label className="field">Temporada<select disabled={!options.data} value={season??''} onChange={event=>setSeason(Number(event.target.value))}>{!options.data&&<option value="">Carregando…</option>}{options.data?.seasons.slice().reverse().map(year=><option key={year} value={year}>{year}</option>)}</select></label></div>
+      <div className="segmented" role="group" aria-label="Filtrar jogos">{Object.entries(labels).map(([key,label])=><button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key} onClick={()=>setView(key)}>{label}<span>{games.data?groups[key].length:'—'}</span></button>)}</div>
+      {games.error&&<Notice onRetry={games.reload}>{games.error}{games.data&&<p>Exibindo a última consulta disponível, que pode estar desatualizada.</p>}</Notice>}
+      {view==='pending'&&<p className="filter-hint">Jogos antigos ou sem data, ainda sem resultado na base. Não é confirmação do status oficial.</p>}
+      {games.loading&&<div className="loading" role="status">Carregando os jogos…</div>}
+      {!games.loading&&games.data&&!selected.length&&<div className="section"><Empty title={view==='upcoming'?'Nenhum próximo jogo nesta consulta':view==='finished'?'Nenhum resultado cadastrado':'Nenhuma pendência encontrada'}>Confira a temporada ou o status da sincronização. Não preenchemos resultados ausentes com zero.</Empty></div>}
+      {games.data&&selected.length>0&&<div className="cards-grid section">{selected.slice(0,visible).map(row=><article className="match-card" key={row.id}><div className="card-meta"><span className="badge">Rodada {row.round??'não informada'}</span><span>{day(row.date)}</span>{row.time&&<span>{row.time}</span>}</div>
+        {view==='finished'?<div className="result-line"><span>{row.home}</span><strong>{row.hg} × {row.ag}</strong><span>{row.away}</span></div>:<><h3 className="match-title">{row.home}<span>×</span>{row.away}</h3>{row.probabilities&&view==='upcoming'?<><p className="filter-hint">Chances de resultado — não de placar exato</p><div className="probabilities">{[['home','Mandante'],['draw','Empate'],['away','Visitante']].map(([key,label])=><div key={key} className={row.probabilities[key]===Math.max(...Object.values(row.probabilities))?'favored':''}><span>{label}</span><strong>{percent(row.probabilities[key])}</strong></div>)}</div></>:<div className="unavailable"><strong>{view==='pending'?'Resultado ainda não cadastrado':'Previsão indisponível'}</strong><p>{view==='pending'?'Este confronto não é tratado como uma partida futura.':'Não há previsão disponível para este confronto nesta consulta.'}</p></div>}</>}
+      </article>)}</div>}
+      {games.data&&selected.length>0&&<div className="load-more"><small>Mostrando {Math.min(visible,selected.length)} de {selected.length}</small>{visible<selected.length&&<button type="button" className="button secondary" onClick={()=>setVisible(n=>n+8)}>Mostrar mais jogos</button>}</div>}
     </section>
-    <details style={{marginTop:16}}><summary>Importacao manual alternativa (opcional)</summary>
-      <form onSubmit={upload}>
-        <label>Calendario CSV: <input type="file" accept=".csv" onChange={e=>setFile(e.target.files[0])}/></label>
-        <button disabled={busy || !file}>{busy ? 'Importando...' : 'Importar'}</button>
-      </form>
-    </details>
-    <p><label>Temporada: <select value={season} onChange={e=>setSeason(Number(e.target.value))}><option>2026</option><option>2025</option></select></label></p>
-    {error && <p role="alert" style={{color:'#ffb0b0'}}>{error}</p>}
-    {message && <p role="status">{message}</p>}
-    {!data && !error && <p>Carregando...</p>}
-    {data && <><p>{finished.length} resultados · {pending.length} confrontos sem resultado · {data.model_version}</p>
-      <h2>Proximos confrontos / pendentes</h2>
-      {!data.matches.length && <p>Banco vazio. A primeira coleta pode levar varios minutos; acompanhe o status acima.</p>}
-      {!!data.matches.length && !pending.length && <p>Nenhum confronto pendente nesta temporada.</p>}
-      {pending.map(m=><article key={m.id} style={{background:'#1d293b',padding:16,marginBottom:12,borderRadius:8}}>
-        <small>Rodada {m.round} · {day(m.date)} · {m.time || 'Horario indefinido'}</small>
-        <h3>{m.home} × {m.away}</h3>
-        {m.probabilities ? <div style={{display:'flex',gap:24,flexWrap:'wrap'}}>
-          <p>{m.home}: {percent(m.probabilities.home)}</p><p>Empate: {percent(m.probabilities.draw)}</p><p>{m.away}: {percent(m.probabilities.away)}</p>
-        </div> : <p>Sem previsao: historico insuficiente ou partida pendente no passado.</p>}
-      </article>)}
-      <h2>Resultados recentes cadastrados</h2>
-      {finished.slice(-20).reverse().map(m=><p key={m.id}>{day(m.date)}: {m.home} {m.hg} × {m.ag} {m.away}</p>)}
-    </>}
+    <details className="utilities"><summary>Gerenciar dados — importação manual</summary><p className="muted">Calendário de partidas CSV, até 5 MB. Atualiza o banco local. Não use estatísticas de jogadores.</p><form onSubmit={upload}><label className="field">Calendário CSV<input type="file" accept=".csv" onChange={event=>setFile(event.target.files?.[0]||null)}/></label><button className="button secondary" disabled={busy||!file}>{busy?'Processando…':'Importar calendário'}</button></form>{uploadError&&<Notice>{uploadError}</Notice>}{message&&<Notice kind="success">{message}</Notice>}</details>
+    <p className="footer-note">Estimativas experimentais, sem garantia de resultado. A tela consulta a base a cada 30 segundos; isso não dispara uma nova coleta. Estatísticas individuais ainda não alimentam o modelo.</p>
   </main>;
 }

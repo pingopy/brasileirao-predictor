@@ -1,98 +1,59 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-const percent = n => n == null ? '—' : new Intl.NumberFormat('pt-BR', {style:'percent', maximumFractionDigits:1}).format(n);
-async function request(url, options = {}) {
-  const response = await fetch(url, {...options, cache:'no-store'});
-  const body = await response.json();
-  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail));
-  return body;
-}
-export default function Scores() {
-  const [options, setOptions] = useState(null), [season, setSeason] = useState(null);
-  const [mode, setMode] = useState('automatic'), [start, setStart] = useState('1'), [end, setEnd] = useState('38');
-  const [asOf, setAsOf] = useState(''), [matchId, setMatchId] = useState('');
-  const [automatic, setAutomatic] = useState(null), [manual, setManual] = useState(null);
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const manualRequest = useRef(null);
-  const valid = season !== null && Number.isInteger(Number(start)) && Number.isInteger(Number(end)) && Number(start) >= 1 && Number(end) <= 38 && Number(start) <= Number(end);
-  useEffect(() => {
-    const controller = new AbortController();
-    request('/api/predictions/options', {signal:controller.signal}).then(value => {
-      setOptions(value); setSeason(value.default_season);
-    }).catch(e => { if (e.name !== 'AbortError') setError(e.message); });
-    return () => controller.abort();
-  }, []);
-  useEffect(() => {
-    manualRequest.current?.abort(); setManual(null); setBusy(false); setError('');
-    return () => manualRequest.current?.abort();
-  }, [season, start, end, asOf, matchId, mode]);
-  useEffect(() => {
-    if (mode !== 'automatic' || !valid) { setAutomatic(null); return; }
-    let active = true, running = false, controller;
-    async function refresh() {
-      if (running) return;
-      running = true; controller = new AbortController();
-      try {
-        const value = await request(`/api/predictions/scores?season=${season}&round_start=${start}&round_end=${end}`, {signal:controller.signal});
-        if (active) { setAutomatic(value); setError(''); }
-      } catch (e) { if (active && e.name !== 'AbortError') { setAutomatic(null); setError(e.message); } }
-      finally { running = false; }
-    }
-    setAutomatic(null); refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => { active = false; clearInterval(timer); controller?.abort(); };
-  }, [season, start, end, mode, valid]);
-  async function simulate(event) {
-    event.preventDefault(); if (!valid || busy) return;
-    manualRequest.current?.abort();
-    const controller = new AbortController(); manualRequest.current = controller;
-    setBusy(true); setManual(null); setError('');
-    try {
-      const body = {season, round_start:Number(start), round_end:Number(end), as_of:asOf || null, match_id:matchId.trim() || null};
-      const value = await request('/api/simulations/scores', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:controller.signal});
-      if (manualRequest.current === controller) setManual(value);
-    } catch (e) { if (manualRequest.current === controller && e.name !== 'AbortError') setError(e.message); }
-    finally { if (manualRequest.current === controller) setBusy(false); }
+import {useEffect,useRef,useState} from 'react';
+import {useResource,apiRequest,Notice,Empty,Stat,ScoreCard} from '../ui';
+import {day,percent,validRange,fixturesInRange} from '../../lib/presentation.mjs';
+export default function Scores(){
+  const options=useResource('/api/predictions/options');
+  const [season,setSeason]=useState(null),[mode,setMode]=useState('automatic');
+  const [draft,setDraft]=useState({start:'1',end:'38'}),[applied,setApplied]=useState({start:1,end:38});
+  const [asOf,setAsOf]=useState(''),[matchId,setMatchId]=useState(''),[manual,setManual]=useState(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[visible,setVisible]=useState(8);
+  const current=useRef(null),valid=validRange(draft.start,draft.end),today=new Date().toISOString().slice(0,10);
+  useEffect(()=>{if(options.data&&season===null)setSeason(options.data.default_season);},[options.data,season]);
+  const automatic=useResource(mode==='automatic'&&season!==null?`/api/predictions/scores?season=${season}&round_start=${applied.start}&round_end=${applied.end}`:null,30000);
+  const fixtures=useResource(mode==='manual'&&season!==null?`/api/matches?season=${season}&limit=500&include_predictions=false`:null);
+  const choices=valid?fixturesInRange(fixtures.data?.matches||[],draft.start,draft.end):[];
+  useEffect(()=>{current.current?.abort();current.current=null;setManual(null);setBusy(false);setError('');setVisible(8);return()=>{current.current?.abort();current.current=null;};},[season,draft.start,draft.end,mode,asOf,matchId]);
+  const report=mode==='automatic'?automatic.data:manual;
+  const changed=Number(draft.start)!==applied.start||Number(draft.end)!==applied.end;
+  function chooseMode(value){setMode(value);if(valid)setApplied({start:Number(draft.start),end:Number(draft.end)});}
+  async function submit(event){
+    event.preventDefault();if(!valid||season===null||busy)return;
+    if(mode==='automatic'){setApplied({start:Number(draft.start),end:Number(draft.end)});setVisible(8);automatic.reload();return;}
+    current.current?.abort();const controller=new AbortController();current.current=controller;
+    setBusy(true);setError('');setManual(null);setVisible(8);
+    try{const result=await apiRequest('/api/simulations/scores',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({season,round_start:Number(draft.start),round_end:Number(draft.end),as_of:asOf||null,match_id:matchId||null})});if(current.current===controller)setManual(result);}
+    catch(failure){if(current.current===controller&&failure.name!=='AbortError')setError(failure.message);}
+    finally{if(current.current===controller)setBusy(false);}
   }
-  const report = mode === 'automatic' ? automatic : manual;
-  return <main style={{maxWidth:1000, margin:'auto', padding:24}}>
-    <h1>Previsao de placares</h1>
-    <p>Modelo experimental: placares provaveis, nao resultados garantidos.</p>
-    <button onClick={()=>setMode('automatic')} aria-pressed={mode==='automatic'}>Automatico — futuros</button>{' '}
-    <button onClick={()=>setMode('manual')} aria-pressed={mode==='manual'}>Simulacao manual — passados e futuros</button>
-    <form onSubmit={simulate} style={{display:'grid',gap:12,marginTop:16}}>
-      <label>Temporada <select disabled={!options} value={season ?? ''} onChange={e=>setSeason(Number(e.target.value))}>
-        {!options && <option value="">Carregando</option>}
-        {options?.seasons.slice().reverse().map(year=><option key={year} value={year}>{year}</option>)}
-      </select></label>
-      <label>Rodada inicial <input type="number" min="1" max="38" step="1" required value={start} onChange={e=>setStart(e.target.value)}/></label>
-      <label>Rodada final <input type="number" min="1" max="38" step="1" required value={end} onChange={e=>setEnd(e.target.value)}/></label>
-      {mode === 'manual' && <>
-        <label>Corte do historico, exclusivo (vazio = hoje UTC) <input type="date" value={asOf} onChange={e=>setAsOf(e.target.value)}/></label>
-        <label>ID de um jogo, opcional <input maxLength={128} value={matchId} onChange={e=>setMatchId(e.target.value)} placeholder="Vazio: todo o intervalo"/></label>
-        <button disabled={!valid || busy}>{busy ? 'Simulando...' : 'Simular agora'}</button>
-      </>}
+  return <main className="page" id="main-content">
+    <header className="hero"><div><span className="eyebrow">Placares experimentais</span><h1>{mode==='automatic'?'Os próximos placares, em um só lugar':'Teste as previsões do modelo'}</h1><p>{mode==='automatic'?'Escolha as rodadas e veja o placar mais provável de cada confronto.':'Simule jogos passados ou futuros. Nos passados, compare a previsão com o resultado cadastrado.'}</p></div><span className="badge warn">Estimativas, não garantias</span></header>
+    <div className="mode-grid" role="group" aria-label="Escolher modo">{[['automatic','Próximos jogos','Previsões que se atualizam automaticamente.'],['manual','Testar previsões','Execute uma simulação quando quiser.']].map(([value,title,text])=><button type="button" key={value} className={`mode-card ${mode===value?'active':''}`} aria-pressed={mode===value} onClick={()=>chooseMode(value)}><strong>{title}</strong><span>{text}</span></button>)}</div>
+    {options.error&&<Notice onRetry={options.reload}>{options.error}</Notice>}
+    <section className="panel" aria-label="Filtros de placares"><form onSubmit={submit}><div className="filters">
+      <label className="field">Temporada<select disabled={!options.data} value={season??''} onChange={event=>{setSeason(Number(event.target.value));setMatchId('');if(valid)setApplied({start:Number(draft.start),end:Number(draft.end)});}}>{!options.data&&<option value="">Carregando…</option>}{options.data?.seasons.slice().reverse().map(year=><option key={year} value={year}>{year}</option>)}</select></label>
+      <label className="field">Da rodada<input type="number" min="1" max="38" step="1" required value={draft.start} onChange={event=>{setDraft({...draft,start:event.target.value});setMatchId('');}}/></label>
+      <label className="field">Até a rodada<input type="number" min="1" max="38" step="1" required value={draft.end} onChange={event=>{setDraft({...draft,end:event.target.value});setMatchId('');}}/></label>
+      <button className="button" disabled={!valid||season===null||busy||(mode==='manual'&&asOf>today)}>{mode==='automatic'?'Aplicar filtro':busy?'Simulando…':matchId?'Simular este jogo':'Simular intervalo'}</button>
+      {mode==='manual'&&<label className="field wide-field">Quais jogos você quer testar?<select value={matchId} disabled={fixtures.loading||!valid} onChange={event=>setMatchId(event.target.value)}><option value="">Todos os jogos do intervalo</option>{choices.map(row=><option key={row.id} value={row.id}>{day(row.date)} · {row.home} × {row.away} · Rodada {row.round}</option>)}</select><small>Escolha um confronto pelo nome ou mantenha o intervalo completo.</small></label>}
+    </div>
+    {mode==='manual'&&<details className="advanced"><summary>Opções avançadas{asOf?' — corte personalizado ativo':''}</summary><p>Normalmente, cada jogo usa apenas resultados anteriores à sua data. Use este campo só para testar um corte ainda mais antigo.</p><label className="field">Considerar resultados anteriores a<input type="date" max={today} value={asOf} onChange={event=>setAsOf(event.target.value)}/></label><small>O dia escolhido fica de fora do histórico. Referência de datas: UTC.</small></details>}
     </form>
-    {!valid && options && <p role="alert">Escolha um intervalo inteiro entre as rodadas 1 e 38, sem inverter inicio e fim.</p>}
-    {mode === 'automatic' ? <p>Atualiza ao abrir, trocar filtros e a cada 30 segundos. Nao dispara coleta. Jogos de hoje sao excluidos por falta de horario confiavel.</p>
-      : <p>Executa somente ao clicar. Usa resultados anteriores ao corte e ao dia de cada jogo. Nao grava nem alimenta o modelo com placares simulados.</p>}
-    {error && <p role="alert">{error}</p>}
-    {mode === 'automatic' && valid && !report && !error && <p>Calculando...</p>}
-    {report && <section aria-live="polite">
-      <p>{report.model_version} · {report.results.length} jogos · corte solicitado: {report.as_of_exclusive_utc}</p>
-      <p>{report.warning}</p>
-      {report.metrics.evaluated_past_games > 0 && <p>Jogos passados avaliados: {report.metrics.evaluated_past_games} · Acerto exato: {percent(report.metrics.exact_score_accuracy)} · Top 3: {percent(report.metrics.top3_score_accuracy)} · Erro medio de gols por equipe: {report.metrics.mean_absolute_goals_error.toFixed(2)}</p>}
-      {!report.results.length && <p>Nenhum jogo encontrado para este modo e intervalo.</p>}
-      {report.results.map(row=><article key={row.id} style={{background:'#1d293b',padding:16,marginBottom:12,borderRadius:8}}>
-        <h2>{row.home} × {row.away}</h2>
-        <p>Rodada {row.round} · {row.date} · ID: {row.id}</p>
-        {row.prediction ? <>
-          <ol>{row.prediction.top_scores.map(score=><li key={`${score.home_goals}-${score.away_goals}`}>{score.home_goals} × {score.away_goals} — {percent(score.probability)}</li>)}</ol>
-          <p>Gols esperados: {row.prediction.expected_goals.home.toFixed(2)} × {row.prediction.expected_goals.away.toFixed(2)}</p>
-        </> : <p>{row.reason}</p>}
-        {row.actual_score && <p>Placar real: {row.actual_score[0]} × {row.actual_score[1]}</p>}
-        <small>Historico: {row.history_rows} jogos · corte exclusivo: {row.cutoff_date_exclusive_utc}</small>
-      </article>)}
+      {!valid&&<p className="filter-hint" role="alert">Escolha rodadas inteiras de 1 a 38, sem inverter o início e o fim.</p>}
+      {mode==='automatic'&&changed&&<p className="filter-hint">Você alterou as rodadas. Clique em Aplicar filtro para atualizar a seleção.</p>}
+      {mode==='manual'&&asOf>today&&<p className="filter-hint" role="alert">O corte não pode ser uma data futura.</p>}
+      {mode==='manual'&&asOf&&<div className="filter-pill">Corte personalizado: {day(asOf)} <button type="button" className="button small secondary" onClick={()=>setAsOf('')}>Usar padrão</button></div>}
+      <p className="filter-hint">{mode==='automatic'?'Atualiza a cada 30 segundos sem disparar coleta. Jogos de hoje não entram por segurança.':'A simulação só começa ao clicar. Nenhum resultado real será alterado.'}</p>
+      {mode==='manual'&&fixtures.error&&<Notice kind="info" onRetry={fixtures.reload}>Não foi possível carregar a lista de confrontos. Você ainda pode tentar simular o intervalo completo.</Notice>}
+    </section>
+    {(error||(mode==='automatic'&&automatic.error))&&<Notice onRetry={mode==='automatic'?automatic.reload:undefined}>{error||automatic.error}{report&&<p>Os dados exibidos são da última consulta disponível.</p>}</Notice>}
+    {mode==='automatic'&&automatic.loading&&<div className="loading" role="status">Calculando os próximos placares…</div>}
+    {mode==='manual'&&!report&&!busy&&!error&&<div className="section"><Empty title="Sua simulação começa aqui">Escolha a temporada e as rodadas. Depois, clique em Simular intervalo ou selecione um confronto.</Empty></div>}
+    {busy&&<div className="loading" role="status">Simulando com o histórico anterior a cada jogo…</div>}
+    {report&&<section className="section"><div className="section-head"><div><h2>{mode==='automatic'?'Placares dos próximos jogos':'Resultado da simulação'}</h2><p role="status">{report.results.length} jogos selecionados · Rodadas {report.round_start} a {report.round_end} · Temporada {report.season}</p></div><span className="badge subtle">{mode==='automatic'?'Atualização automática':'Simulação manual'}</span></div>
+      {mode==='manual'&&<><div className="stats-grid"><Stat label="Jogos passados avaliados" value={report.metrics.evaluated_past_games}/><Stat label="Acerto do placar principal" value={percent(report.metrics.exact_score_accuracy)}/><Stat label="Resultado entre as 3 opções" value={percent(report.metrics.top3_score_accuracy)}/></div><p className="metrics-note">Amostra: {report.metrics.evaluated_past_games} jogos com previsão e resultado comparável. Isso não mede o desempenho geral do modelo.{report.metrics.mean_absolute_goals_error!=null&&` Erro médio de gols por equipe: ${report.metrics.mean_absolute_goals_error.toFixed(2)}.`}</p></>}
+      {!report.results.length?<Empty title="Nenhum jogo neste intervalo">Confira a temporada e as rodadas. No modo automático, só entram partidas cadastradas após o dia atual e sem placar.</Empty>:<><div className="cards-grid section">{report.results.slice(0,visible).map(row=><ScoreCard key={row.id} row={row} model={report.model_version}/>)}</div><div className="load-more"><small>Mostrando {Math.min(visible,report.results.length)} de {report.results.length}</small>{visible<report.results.length&&<button type="button" className="button secondary" onClick={()=>setVisible(n=>n+8)}>Mostrar mais jogos</button>}</div></>}
+      <details className="advanced"><summary>Limites e informações técnicas</summary><p>{report.warning}</p><p>Modelo: {report.model_version}. Corte solicitado: {day(report.as_of_exclusive_utc)}. Os resultados retrospectivos usam a base atual, não uma versão comprovadamente disponível na época.</p></details>
     </section>}
   </main>;
 }
