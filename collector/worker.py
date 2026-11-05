@@ -1,4 +1,4 @@
-"""Coletor isolado; erros de coleta e importacao sao fases distintas."""
+"""Coletor isolado; falhas pausam persistentemente novos acessos a fonte."""
 import fcntl
 import json
 import os
@@ -17,6 +17,7 @@ ROOT = Path('/collector')
 API = os.environ.get('API_URL', 'http://api:8000')
 INTERVAL = max(3600, int(os.environ.get('SYNC_INTERVAL_SECONDS', '21600')))
 STATE = ROOT / 'status.json'
+PAUSE_FILE = ROOT / 'source-paused.json'
 
 
 def read_state():
@@ -32,6 +33,23 @@ def update(**values):
     temporary = ROOT / 'status.tmp'
     temporary.write_text(json.dumps(state), encoding='utf-8')
     temporary.replace(STATE)
+
+
+def source_is_paused():
+    return PAUSE_FILE.exists() or read_state().get('status') in ('failed', 'blocked')
+
+
+def pause_source(phase, error_type, http_status=None):
+    if not PAUSE_FILE.exists():
+        marker = {'paused_at': datetime.now(timezone.utc).isoformat(), 'phase': phase,
+                  'error_type': error_type, 'http_status': http_status}
+        temporary = PAUSE_FILE.with_suffix('.tmp')
+        temporary.write_text(json.dumps(marker), encoding='utf-8')
+        temporary.replace(PAUSE_FILE)
+    update(status='blocked', phase='source_paused', current_season=None, failed_phase=phase,
+           error_type=error_type, http_status=http_status,
+           error='Coleta pausada apos falha. Revise os logs; se houver CAPTCHA, nao automatize sua resolucao nem force novas tentativas. Use CSV obtido legitimamente ou fonte autorizada. Dados anteriores preservados.')
+    print('Coleta pausada persistentemente; nao sera retomada por reinicio do container.', flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -104,12 +122,19 @@ def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     lock = (ROOT / 'worker.lock').open('w')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    previous = read_state()
+    paused = source_is_paused()
+    server = HTTPServer(('0.0.0.0', 8001), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if paused:
+        pause_source(previous.get('failed_phase', previous.get('phase', 'unknown')),
+                     previous.get('error_type') or 'PreviousFailure', previous.get('http_status'))
+        threading.Event().wait()
+        return
     config = ROOT / 'config'
     config.mkdir(exist_ok=True)
     (config / 'league_dict.json').write_text(json.dumps({'BRA-Serie A': {'FBref': 'Campeonato Brasileiro Série A', 'season_start': 'Jan', 'season_end': 'Dec'}}), encoding='utf-8')
     update(status='waiting', phase='waiting_api', error=None, error_type=None, http_status=None)
-    server = HTTPServer(('0.0.0.0', 8001), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     for attempt in range(60):
         try:
             get('/health')
@@ -117,8 +142,8 @@ def main():
         except Exception:
             time.sleep(2)
     else:
-        update(status='failed', phase='waiting_api', error='API indisponivel; verifique seus logs antes de reiniciar')
-        server.serve_forever()
+        pause_source('waiting_api', 'ApiUnavailable')
+        threading.Event().wait()
         return
     while True:
         try:
@@ -137,8 +162,9 @@ def main():
             print(f'Sincronizacao falhou: phase={phase} type={type(exc).__name__} http={code}', flush=True)
             if isinstance(exc, RuntimeError):
                 print(str(exc), flush=True)
-            update(status='failed', current_season=None, phase=phase, error_type=type(exc).__name__, http_status=code,
-                   error=f'Falha na fase {phase} ({type(exc).__name__}' + (f', HTTP {code}' if code else '') + '). Dados anteriores preservados; consulte logs collector. Nao repita em sequencia se houver bloqueio.')
+            pause_source(phase, type(exc).__name__, code)
+            threading.Event().wait()
+            return
         time.sleep(INTERVAL)
 
 

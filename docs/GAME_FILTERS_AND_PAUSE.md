@@ -1,0 +1,13 @@
+# Filtros do painel e pausa apos falha
+
+Datas inicial/final e rodadas inicial/final sao opcionais, combinadas por intersecao e inclusivas. Aplicar atualiza a lista; Limpar remove as restricoes. Trocar a temporada limpa filtros para evitar datas da temporada anterior. Contadores e abas usam a lista filtrada; aviso de resultados passados pendentes continua considerando a base inteira carregada. Filtros sao locais aos jogos ja carregados no painel, nao alteram o banco nem o historico do modelo. A pagina de simulacao mantem seus controles anteriores; esta entrega adiciona datas ao painel, nao ao corte da simulacao.
+
+O log do usuario confirmou CAPTCHA antes dos resultados e falha posterior no caminho de tentativa de resolucao da biblioteca. Nao adicionar tkinter para habilitar esse caminho, nao resolver CAPTCHA automaticamente, nao usar proxies/cookies ou repetir reinicios para insistir na fonte.
+
+O coletor agora reconhece status anterior failed/blocked antes de nova consulta e grava source-paused.json no volume /collector. Qualquer falha do ciclo ou indisponibilidade inicial da API pausa novas tentativas. Reiniciar/recriar o container nao remove o marcador. O servidor local /status continua disponivel com blocked; API, leitura e importacao CSV seguem independentes. Em instalacao limpa, a primeira consulta ainda usa o SDK existente; esta revisao nao intercepta internamente a biblioteca antes da primeira falha. No ambiente reportado, o estado failed ja existente impede outra tentativa na inicializacao corrigida.
+
+Nao limpar estados/marcadores para tentar contornar CAPTCHA. Uma retomada exige revisar a causa e adotar acesso autorizado ou outra integracao. Enquanto isso, atualizar por calendario CSV obtido legitimamente ou fonte permitida. O comando de inicio nao pode garantir dados atualizados enquanto a fonte estiver pausada. Nenhuma correcao de resultados reais foi feita por esta publicacao.
+
+Quatro testes Node dos filtros e quatro testes Python de pausa passaram em ambiente temporario, sem consultas externas. Os testes Python extraem funcoes reais do worker com dependencias simuladas. Build Next.js, testes de navegador e suite completa nao foram executados pelo assistente. Testes do coletor exigem checkout completo montado, como nas validacoes anteriores.
+
+Apos publicar e atualizar a branch: construir api/web/collector, executar suite com checkout completo e testes Node; compilar Next.js. Nao forcar outra coleta diante do bloqueio. A interface deve mostrar Coleta pausada apos aplicar o worker novo; importar CSV e uma acao separada do usuario. Nao usa down -v, nao aplica migracoes nem promove branches.
