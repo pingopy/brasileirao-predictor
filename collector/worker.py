@@ -1,4 +1,4 @@
-"""Coletor de calendario isolado da API; sem coleta individual nesta etapa."""
+"""Coletor isolado; erros de coleta e importacao sao fases distintas."""
 import fcntl
 import json
 import os
@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path('/collector')
@@ -66,19 +67,37 @@ def upload(path):
 
 def collect(season):
     path = ROOT / f'schedule-{season}.csv'
-    path.unlink(missing_ok=True)
-    code = "import soccerdata as sd; from pathlib import Path; s=sd.FBref(leagues='BRA-Serie A',seasons=int(__import__('sys').argv[1]),no_cache=True,data_dir=Path('/collector/cache')); d=s.read_schedule(); assert not d.empty, 'Calendario vazio'; d.to_csv(__import__('sys').argv[2])"
-    process = subprocess.Popen([sys.executable, '-c', code, str(season), str(path)], start_new_session=True)
+    temporary = path.with_suffix('.tmp')
+    temporary.unlink(missing_ok=True)
+    code = ("import inspect; import soccerdata as sd; from pathlib import Path; "
+            "assert 'headless' in inspect.signature(sd.FBref).parameters, 'FBref sem parametro headless; revisar versao'; "
+            "s=sd.FBref(leagues='BRA-Serie A',seasons=int(__import__('sys').argv[1]),headless=False,no_cache=True,data_dir=Path('/collector/cache')); "
+            "d=s.read_schedule(); assert not d.empty, 'Calendario vazio'; "
+            "assert {'date','home_team','away_team','score','week'}.issubset(d.columns), 'Colunas do calendario ausentes'; "
+            "print('SOURCE_SUMMARY season='+__import__('sys').argv[1]+' rows='+str(len(d))+' scores='+str(int(d['score'].fillna('').astype(str).str.strip().ne('').sum())),flush=True); "
+            "d.to_csv(__import__('sys').argv[2])")
+    update(current_season=season, phase='fetch')
+    print(f'Coleta {season}: iniciando FBref sem cache, navegador visivel no Xvfb', flush=True)
+    process = subprocess.Popen([sys.executable, '-c', code, str(season), str(temporary)], start_new_session=True)
     try:
         result = process.wait(timeout=720)
         if result != 0:
-            raise RuntimeError('Consulta soccerdata falhou; veja logs locais do collector')
-        return upload(path)['imported']
+            raise RuntimeError(f'FBref terminou com codigo {result}; confira o erro do processo acima')
+        if not temporary.exists() or temporary.stat().st_size == 0:
+            raise ValueError('Coleta nao produziu calendario valido')
+        update(phase='import')
+        print(f'Coleta {season}: enviando calendario para a API', flush=True)
+        imported = upload(temporary)['imported']
+        temporary.replace(path)
+        update(phase='idle', last_season_imported=season, last_imported_rows=imported)
+        print(f'Coleta {season}: API processou {imported} registros', flush=True)
+        return imported
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        temporary.unlink(missing_ok=True)
 
 
 def main():
@@ -88,7 +107,7 @@ def main():
     config = ROOT / 'config'
     config.mkdir(exist_ok=True)
     (config / 'league_dict.json').write_text(json.dumps({'BRA-Serie A': {'FBref': 'Campeonato Brasileiro Série A', 'season_start': 'Jan', 'season_end': 'Dec'}}), encoding='utf-8')
-    update(status='waiting', error=None)
+    update(status='waiting', phase='waiting_api', error=None, error_type=None, http_status=None)
     server = HTTPServer(('0.0.0.0', 8001), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     for attempt in range(60):
@@ -98,23 +117,28 @@ def main():
         except Exception:
             time.sleep(2)
     else:
-        update(status='failed', error='API indisponivel; reinicie collector apos verificar API')
+        update(status='failed', phase='waiting_api', error='API indisponivel; verifique seus logs antes de reiniciar')
         server.serve_forever()
         return
     while True:
         try:
-            update(status='running', error=None, started_at=datetime.now(timezone.utc).isoformat())
+            update(status='running', phase='fetch', error=None, error_type=None, http_status=None,
+                   started_at=datetime.now(timezone.utc).isoformat())
             counts = {}
             for season in (2026, 2025):
                 if season == 2025 and get('/matches?season=2025')['matches']:
                     continue
-                update(current_season=season)
                 counts[str(season)] = collect(season)
-            update(status='success', current_season=None, imported=counts,
+            update(status='success', phase='idle', current_season=None, imported=counts,
                    last_success=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
-            print('Sincronizacao falhou:', type(exc).__name__, flush=True)
-            update(status='failed', current_season=None, error='Coleta ou importacao falhou. Consulte docker compose logs collector; dados existentes preservados.')
+            phase = read_state().get('phase', 'unknown')
+            code = exc.code if isinstance(exc, HTTPError) else None
+            print(f'Sincronizacao falhou: phase={phase} type={type(exc).__name__} http={code}', flush=True)
+            if isinstance(exc, RuntimeError):
+                print(str(exc), flush=True)
+            update(status='failed', current_season=None, phase=phase, error_type=type(exc).__name__, http_status=code,
+                   error=f'Falha na fase {phase} ({type(exc).__name__}' + (f', HTTP {code}' if code else '') + '). Dados anteriores preservados; consulte logs collector. Nao repita em sequencia se houver bloqueio.')
         time.sleep(INTERVAL)
 
 
