@@ -1,26 +1,43 @@
 # Brasileirão Predictor
 
-MVP de previsão probabilística das próximas partidas do Campeonato Brasileiro Série A.
+MVP local de previsão probabilística das próximas partidas do Campeonato Brasileiro Série A, estruturado sem dependências de serviços pagos.
 
-## Escopo
-Estimar vitória do mandante, empate e vitória do visitante. Execução local, sem serviços pagos e sem n8n. Dados individuais são opcionais: entram somente após validação de qualidade e disponibilidade temporal.
+> **Status:** Em desenvolvimento — fase de arquitetura, contrato de dados e validação de fontes. A implementação da aplicação, banco de dados, modelo e dashboard será iniciada após a validação da fonte de dados.
 
-## Stack planejada
-Python, soccerdata em avaliação, FastAPI, PostgreSQL, Next.js/React, Alembic, pytest, Ruff e Docker Compose. Monólito modular; Clean Code e KISS.
+## Objetivo
 
-## Estado
-Repositório e documentação inicial. Aplicação, banco, importador, modelo e dashboard ainda não implementados. O teste local do soccerdata foi proposto, mas não executado. Não há fonte aprovada para produção.
+Estimar as probabilidades de **vitória do mandante**, **empate** e **vitória do visitante** para as próximas rodadas do Brasileirão Série A, priorizando execução local, reprodutibilidade e rigor na qualidade dos dados.
 
-## Documentação
-- AGENTS.md: orientações de trabalho e prompt do projeto.
-- docs/PROJECT_CONTEXT.md: contexto, progresso e pendências.
-- docs/TASKS.md: backlog e critérios de aceite.
-- docs/DATA_AUDIT.md: fontes e evidências.
-- docs/DATA_DICTIONARY.md: contrato de dados proposto.
-- docs/DECISIONS.md: decisões técnicas.
+Dados individuais de atletas são opcionais e entram apenas após validação de qualidade e disponibilidade temporal.
 
-## Próxima etapa
-Validar soccerdata com uma temporada do Brasileirão antes de implementar coleta própria. Comparar os resultados com a amostra da CBF. Não há comandos de instalação da aplicação ou testes implementados neste momento.
+## Arquitetura e stack planejada
 
-## Fora do MVP
-Transferências, títulos, rebaixamento, previsões ao vivo e múltiplos esportes.
+Projeto desenhado como **monólito modular**, orientado por **Clean Code** e **KISS**:
+
+- **Backend & API:** Python, FastAPI, Alembic
+- **Dados & Coleta:** `soccerdata` (em avaliação)
+- **Banco de dados:** PostgreSQL
+- **Frontend:** Next.js / React
+- **Qualidade & Infra:** `pytest`, `Ruff`, Docker Compose
+
+## Documentação técnica
+
+Todo o planejamento, auditoria de fontes e decisões arquiteturais estão versionados em `docs/`:
+
+- [Contexto do projeto](docs/PROJECT_CONTEXT.md) — visão geral, progresso e pendências
+- [Backlog e critérios de aceite](docs/TASKS.md) — etapas planejadas para o MVP
+- [Auditoria de dados](docs/DATA_AUDIT.md) — fontes avaliadas e evidências
+- [Dicionário de dados](docs/DATA_DICTIONARY.md) — contrato de dados proposto
+- [Decisões técnicas](docs/DECISIONS.md) — registro de escolhas arquiteturais
+
+## Próximos passos
+
+1. Validar a biblioteca `soccerdata` com uma temporada completa do Brasileirão Série A.
+2. Comparar os resultados obtidos com a amostra oficial da CBF antes de decidir por coleta própria.
+3. Iniciar a implementação do schema em PostgreSQL, pipeline de ingestão, modelo probabilístico e dashboard.
+
+## Fora do escopo do MVP
+
+- Transferências, probabilidades de título ou rebaixamento
+- Previsões em tempo real (ao vivo)
+- Múltiplos esportes ou ligas
